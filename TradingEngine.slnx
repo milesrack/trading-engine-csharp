@@ -1,0 +1,11 @@
+<Solution>
+  <Folder Name="/src/">
+    <Project Path="src/TradingEngine.Client/TradingEngine.Client.csproj" />
+    <Project Path="src/TradingEngine.Contracts/TradingEngine.Contracts.csproj" />
+    <Project Path="src/TradingEngine.Core/TradingEngine.Core.csproj" />
+    <Project Path="src/TradingEngine.Server/TradingEngine.Server.csproj" />
+  </Folder>
+  <Folder Name="/tests/">
+    <Project Path="tests/TradingEngine.Core.Tests/TradingEngine.Core.Tests.csproj" />
+  </Folder>
+</Solution>
