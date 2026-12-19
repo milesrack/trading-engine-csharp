@@ -4,6 +4,6 @@ internal sealed class OrderEntryOptions
 {
     public const string SectionName = "OrderEntry";
 
-    public string? Host { get; set; }
-    public int Port { get; set; }
+    public string Host { get; set; } = "localhost";
+    public int Port { get; set; } = 50051;
 }
