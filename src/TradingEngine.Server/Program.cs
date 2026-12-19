@@ -2,6 +2,8 @@
 using Microsoft.Extensions.Hosting;
 using TradingEngine.Server;
 using TradingEngine.Server.Configuration;
+using Microsoft.Extensions.Logging;
+using TradingEngine.Server.Logging;
 
 var builder = Host.CreateApplicationBuilder(new HostApplicationBuilderSettings
 {
@@ -19,8 +21,9 @@ builder.Services.AddOptions<OrderEntryOptions>()
         "OrderEntry:Host must be a valid hostname or IP address.")
     .ValidateOnStart();
 
+builder.Services.AddSingleton<ILoggerProvider, FileLoggerProvider>();
 builder.Services.AddHostedService<TradingEngineServer>();
 
-using var host = builder.Build();
+var host = builder.Build();
 
 await host.RunAsync();
