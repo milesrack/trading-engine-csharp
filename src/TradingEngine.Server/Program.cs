@@ -21,6 +21,22 @@ builder.Services.AddOptions<OrderEntryOptions>()
         "OrderEntry:Host must be a valid hostname or IP address.")
     .ValidateOnStart();
 
+builder.Services.AddOptions<FileLoggerOptions>()
+    .BindConfiguration(FileLoggerOptions.SectionName)
+    .Validate(
+        options => !string.IsNullOrWhiteSpace(options.DirectoryPath),
+        "FileLogger:DirectoryPath must not be empty.")
+    .Validate(
+        options => !string.IsNullOrWhiteSpace(options.FilePrefix)
+            && options.FilePrefix.All(c => char.IsAsciiLetterOrDigit(c) || c is '-' or '_'),
+        "FileLogger:FilePrefix must contain only ASCII letters, digits, hyphens, or underscores.")
+    .Validate(
+        options => options.QueueCapacity > 0,
+        "FileLogger:QueueCapacity must be positive.")
+    .Validate(options => options.BatchSize > 0,
+        "FileLogger:BatchSize must be positive.")
+    .ValidateOnStart();
+
 builder.Services.AddSingleton<ILoggerProvider, FileLoggerProvider>();
 builder.Services.AddHostedService<TradingEngineServer>();
 

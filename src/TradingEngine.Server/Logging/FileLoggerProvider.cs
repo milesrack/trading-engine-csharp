@@ -1,23 +1,31 @@
+using System.Formats.Asn1;
 using System.Text.Json;
 using System.Threading.Channels;
 using Microsoft.Extensions.Logging;
+using Microsoft.Extensions.Options;
+using TradingEngine.Server.Configuration;
 
 namespace TradingEngine.Server.Logging;
 
 internal sealed class FileLoggerProvider : ILoggerProvider, IAsyncDisposable
 {
-    private readonly Channel<LogEntry> _queue = Channel.CreateBounded<LogEntry>(
-        new BoundedChannelOptions(4096) { SingleReader = true });
-
+    private readonly Channel<LogEntry> _queue;
+    private readonly int _batchSize;
     private readonly Task _writerTask;
     private long _dropped;
 
-    public FileLoggerProvider()
+    public FileLoggerProvider(IOptions<FileLoggerOptions> options)
     {
-        var directory = Path.Combine(AppContext.BaseDirectory, "logs");
+        var settings = options.Value;
+        _batchSize = settings.BatchSize;
+
+        _queue = Channel.CreateBounded<LogEntry>(
+            new BoundedChannelOptions(settings.QueueCapacity) { SingleReader = true });
+
+        var directory = Path.GetFullPath(settings.DirectoryPath, AppContext.BaseDirectory);
         Directory.CreateDirectory(directory);
 
-        var path = Path.Combine(directory, $"server-{Environment.ProcessId}.log");
+        var path = Path.Combine(directory, $"{settings.FilePrefix}-{Environment.ProcessId}.log");
 
         var writer = new StreamWriter(path, new FileStreamOptions
         {
@@ -45,9 +53,18 @@ internal sealed class FileLoggerProvider : ILoggerProvider, IAsyncDisposable
         {
             await using var output = writer;
 
-            await foreach (var entry in _queue.Reader.ReadAllAsync())
+            var reader = _queue.Reader;
+
+            while (await reader.WaitToReadAsync())
             {
-                await output.WriteLineAsync(JsonSerializer.Serialize(entry));
+                var count = 0;
+
+                while (count < _batchSize && reader.TryRead(out var entry))
+                {
+                    await output.WriteLineAsync(JsonSerializer.Serialize(entry));
+                    count++;
+                }
+
                 await output.FlushAsync();
             }
         }
