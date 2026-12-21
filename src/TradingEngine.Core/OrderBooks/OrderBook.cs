@@ -3,7 +3,7 @@ using TradingEngine.Core.Orders;
 
 namespace TradingEngine.Core.OrderBooks;
 
-internal sealed class OrderBook
+public sealed class OrderBook
 {
     private readonly record struct OrderLocation(
         PriceLevel Level,
@@ -15,6 +15,8 @@ internal sealed class OrderBook
     private readonly SortedDictionary<long, PriceLevel> _bids = [with(DescendingPrice)];
     private readonly SortedDictionary<long, PriceLevel> _asks = [];
     private readonly Dictionary<long, OrderLocation> _orders = [];
+
+    private long _lastOrderId;
 
     public Instrument Instrument { get; }
     public int Count => _orders.Count;
@@ -29,37 +31,94 @@ internal sealed class OrderBook
         Instrument = instrument;
     }
 
-    private SortedDictionary<long, PriceLevel> GetLevels(Side side) =>
-        side switch
-        {
-            Side.Buy => _bids,
-            Side.Sell => _asks,
-            _ => throw new ArgumentOutOfRangeException(nameof(side))
-        };
+    public OrderResponse SubmitPostOnly(RequestContext context, NewOrder request)
+    {
+        ArgumentNullException.ThrowIfNull(context);
+        ArgumentNullException.ThrowIfNull(request);
 
-    public Order? FindOrder(long orderId) =>
+        if (request.InstrumentId != Instrument.Id)
+            return context.Reject(RejectionReason.InstrumentNotFound);
+
+        if (request.Side is not (Side.Buy or Side.Sell))
+            return context.Reject(RejectionReason.InvalidSide);
+
+        if (!Instrument.IsValidQuantity(request.Quantity))
+            return context.Reject(RejectionReason.InvalidQuantity);
+
+        if (!Instrument.TryGetPriceTicks(request.LimitPrice, out var priceTicks))
+            return context.Reject(RejectionReason.InvalidPrice);
+
+        if (WouldTrade(request.Side, priceTicks))
+            return context.Reject(RejectionReason.WouldTrade);
+
+        var order = new Order(
+            Instrument,
+            checked(++_lastOrderId),
+            context.TraderId,
+            request.Side,
+            priceTicks,
+            request.Quantity);
+
+        AddResting(order);
+
+        return new OrderAccepted(
+            context.RequestId,
+            context.Timestamp,
+            order.Key,
+            order.Side,
+            order.PriceTicks,
+            order.InitialQuantity);
+    }
+
+    public OrderResponse Cancel(RequestContext context, CancelOrder request)
+    {
+        ArgumentNullException.ThrowIfNull(context);
+        ArgumentNullException.ThrowIfNull(request);
+
+        if (request.Target.InstrumentId != Instrument.Id)
+            return context.Reject(RejectionReason.InstrumentNotFound);
+
+        var order = FindOrder(request.Target.OrderId);
+
+        if (order is null || order.Owner != context.TraderId)
+            return context.Reject(RejectionReason.OrderNotFound);
+
+        Remove(order.Key.OrderId);
+
+        return new OrderCancelled(
+            context.RequestId,
+            context.Timestamp,
+            order.Key,
+            order.RemainingQuantity);
+    }
+
+    internal Order? FindOrder(long orderId) =>
         _orders.TryGetValue(orderId, out var location) ? location.Node.Value : null;
 
-    public void AddResting(Order order)
+    internal void ApplyFill(long orderId, int quantity)
     {
-        ArgumentNullException.ThrowIfNull(order);
+        var location = _orders[orderId];
+        location.Level.ApplyFill(location.Node, quantity);
 
-        if (order.Key.InstrumentId != Instrument.Id)
-            throw new ArgumentException("Order belongs to another instrument.", nameof(order));
+        if (location.Node.Value.IsFilled)
+            RemoveFromIndex(orderId, location.Level);
+    }
 
-        if (order.IsFilled)
-            throw new InvalidOperationException("Cannot rest a filled order.");
+    private SortedDictionary<long, PriceLevel> GetLevels(Side side) =>
+    side switch
+    {
+        Side.Buy => _bids,
+        Side.Sell => _asks,
+        _ => throw new ArgumentOutOfRangeException(nameof(side))
+    };
 
-        if (_orders.ContainsKey(order.Key.OrderId))
-            throw new InvalidOperationException("Order ID is already on the book.");
+    private bool WouldTrade(Side side, long priceTicks) =>
+    side == Side.Buy
+        ? priceTicks >= BestAskTicks
+        : priceTicks <= BestBidTicks;
 
-        if (order.Side == Side.Buy
-            ? order.PriceTicks >= BestAskTicks
-            : order.PriceTicks <= BestBidTicks)
-        {
-            throw new InvalidOperationException("A marketable order cannot rest on the book.");
-        }
-
+    private void AddResting(Order order)
+    {
         var levels = GetLevels(order.Side);
 
         if (!levels.TryGetValue(order.PriceTicks, out var level))
@@ -72,7 +131,7 @@ internal sealed class OrderBook
         _orders.Add(order.Key.OrderId, new OrderLocation(level, node));
     }
 
-    public void Remove(long orderId)
+    private void Remove(long orderId)
     {
         var location = _orders[orderId];
         location.Level.Remove(location.Node);
@@ -86,14 +145,4 @@ internal sealed class OrderBook
         if (level.IsEmpty)
             GetLevels(level.Side).Remove(level.PriceTicks);
     }
-
-    public void ApplyFill(long orderId, int quantity)
-    {
-        var location = _orders[orderId];
-        location.Level.ApplyFill(location.Node, quantity);
-
-        if (location.Node.Value.IsFilled)
-            RemoveFromIndex(orderId, location.Level);
-    }
-
 }

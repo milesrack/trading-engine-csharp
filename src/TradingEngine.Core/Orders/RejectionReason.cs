@@ -7,5 +7,6 @@ public enum RejectionReason
     InvalidPrice,
     InvalidQuantity,
     OrderNotFound,
-    NoChanges
+    NoChanges,
+    WouldTrade
 }
