@@ -1,5 +1,3 @@
-using System.Net.Sockets;
-
 using TradingEngine.Core.Instruments;
 using TradingEngine.Core.Orders;
 using TradingEngine.Core.Trades;
@@ -84,53 +82,62 @@ public sealed class OrderBook
         return (response, trades);
     }
 
-    public OrderResponse ModifyPostOnly(RequestContext context, ModifyOrder request)
+    public OrderResponse ModifyPostOnly(RequestContext context, ModifyOrder request) =>
+        Modify(context, request, postOnly: true).Response;
+
+    public (OrderResponse Response, IReadOnlyList<Trade> Trades) ModifyLimit(
+        RequestContext context, ModifyOrder request) =>
+        Modify(context, request, postOnly: false);
+
+    private (OrderResponse Response, IReadOnlyList<Trade> Trades) Modify(
+        RequestContext context, ModifyOrder request, bool postOnly)
     {
         ArgumentNullException.ThrowIfNull(context);
         ArgumentNullException.ThrowIfNull(request);
 
         if (request.Target.InstrumentId != Instrument.Id)
-            return context.Reject(RejectionReason.InstrumentNotFound);
+            return (context.Reject(RejectionReason.InstrumentNotFound), []);
 
         if (FindOwnedOrder(request.Target.OrderId, context.TraderId)
             is not OrderLocation location)
         {
-            return context.Reject(RejectionReason.OrderNotFound);
+            return (context.Reject(RejectionReason.OrderNotFound), []);
         }
 
         int quantity = request.NewRemainingQuantity;
 
         if (!Instrument.IsValidQuantity(quantity))
-            return context.Reject(RejectionReason.InvalidQuantity);
+            return (context.Reject(RejectionReason.InvalidQuantity), []);
 
         if (!Instrument.TryGetPriceTicks(request.LimitPrice, out var priceTicks))
-            return context.Reject(RejectionReason.InvalidPrice);
+            return (context.Reject(RejectionReason.InvalidPrice), []);
 
         var order = location.Node.Value;
 
         if (priceTicks == order.PriceTicks && quantity == order.RemainingQuantity)
-            return context.Reject(RejectionReason.NoChanges);
+            return (context.Reject(RejectionReason.NoChanges), []);
 
-        if (GetMatchableLevel(order.Side, priceTicks) is not null)
-            return context.Reject(RejectionReason.WouldTrade);
+        if (postOnly && GetMatchableLevel(order.Side, priceTicks) is not null)
+            return (context.Reject(RejectionReason.WouldTrade), []);
+
+        var response = new OrderModified(
+            context.RequestId,
+            context.Timestamp,
+            order.Key,
+            priceTicks,
+            quantity);
 
         if (priceTicks == order.PriceTicks)
         {
             location.Level.ChangeQuantity(location.Node, quantity);
-        }
-        else
-        {
-            Remove(location);
-            order.Modify(priceTicks, quantity);
-            AddResting(order);
+            return (response, []);
         }
 
-        return new OrderModified(
-            context.RequestId,
-            context.Timestamp,
-            order.Key,
-            order.PriceTicks,
-            order.RemainingQuantity);
+        Remove(location);
+        order.Modify(priceTicks, quantity);
+
+        var trades = MatchAndRest(context, order, postOnly);
+        return (response, trades);
     }
 
     public OrderResponse Cancel(RequestContext context, CancelOrder request)
