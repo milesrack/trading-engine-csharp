@@ -55,12 +55,26 @@ internal sealed class PriceLevel
         TotalQuantity -= node.Value.RemainingQuantity;
     }
 
+    public void ChangeQuantity(LinkedListNode<Order> node, int remainingQuantity)
+    {
+        EnsureMember(node);
+
+        var order = node.Value;
+        int previous = order.RemainingQuantity;
+
+        order.Modify(PriceTicks, remainingQuantity);
+        TotalQuantity += remainingQuantity - previous;
+
+        if (remainingQuantity > previous)
+        {
+            _orders.Remove(node);
+            _orders.AddLast(node);
+        }
+    }
+
     public void ApplyFill(LinkedListNode<Order> node, int quantity)
     {
-        ArgumentNullException.ThrowIfNull(node);
-
-        if (node.List != _orders)
-            throw new InvalidOperationException("Order is not on this price level.");
+        EnsureMember(node);
 
         var order = node.Value;
         order.ApplyFill(quantity);
@@ -68,5 +82,13 @@ internal sealed class PriceLevel
 
         if (order.IsFilled)
             _orders.Remove(node);
+    }
+
+    private void EnsureMember(LinkedListNode<Order> node)
+    {
+        ArgumentNullException.ThrowIfNull(node);
+
+        if (node.List != _orders)
+            throw new InvalidOperationException("Order is not on this price level.");
     }
 }

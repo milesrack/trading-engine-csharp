@@ -70,6 +70,55 @@ public sealed class OrderBook
             order.InitialQuantity);
     }
 
+    public OrderResponse ModifyPostOnly(RequestContext context, ModifyOrder request)
+    {
+        ArgumentNullException.ThrowIfNull(context);
+        ArgumentNullException.ThrowIfNull(request);
+
+        if (request.Target.InstrumentId != Instrument.Id)
+            return context.Reject(RejectionReason.InstrumentNotFound);
+
+        if (FindOwnedOrder(request.Target.OrderId, context.TraderId)
+            is not OrderLocation location)
+        {
+            return context.Reject(RejectionReason.OrderNotFound);
+        }
+
+        int quantity = request.NewRemainingQuantity;
+
+        if (!Instrument.IsValidQuantity(quantity))
+            return context.Reject(RejectionReason.InvalidQuantity);
+
+        if (!Instrument.TryGetPriceTicks(request.LimitPrice, out var priceTicks))
+            return context.Reject(RejectionReason.InvalidPrice);
+
+        var order = location.Node.Value;
+
+        if (priceTicks == order.PriceTicks && quantity == order.RemainingQuantity)
+            return context.Reject(RejectionReason.NoChanges);
+
+        if (WouldTrade(order.Side, priceTicks))
+            return context.Reject(RejectionReason.WouldTrade);
+
+        if (priceTicks == order.PriceTicks)
+        {
+            location.Level.ChangeQuantity(location.Node, quantity);
+        }
+        else
+        {
+            Remove(location);
+            order.Modify(priceTicks, quantity);
+            AddResting(order);
+        }
+
+        return new OrderModified(
+            context.RequestId,
+            context.Timestamp,
+            order.Key,
+            order.PriceTicks,
+            order.RemainingQuantity);
+    }
+
     public OrderResponse Cancel(RequestContext context, CancelOrder request)
     {
         ArgumentNullException.ThrowIfNull(context);

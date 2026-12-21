@@ -9,7 +9,7 @@ public sealed class Order
     public OrderKey Key { get; }
     public string Owner { get; }
     public Side Side { get; }
-    public long PriceTicks { get; }
+    public long PriceTicks { get; private set; }
     public int InitialQuantity { get; }
     public int RemainingQuantity { get; private set; }
 
@@ -41,6 +41,20 @@ public sealed class Order
         PriceTicks = priceTicks;
         InitialQuantity = quantity;
         RemainingQuantity = quantity;
+    }
+
+    internal void Modify(long priceTicks, int remainingQuantity)
+    {
+        ArgumentOutOfRangeException.ThrowIfNegativeOrZero(priceTicks);
+
+        if (!_instrument.IsValidQuantity(remainingQuantity))
+            throw new ArgumentOutOfRangeException(nameof(remainingQuantity));
+
+        if (IsFilled)
+            throw new InvalidOperationException("Cannot modify a filled order.");
+
+        PriceTicks = priceTicks;
+        RemainingQuantity = remainingQuantity;
     }
 
     internal void ApplyFill(int quantity)
