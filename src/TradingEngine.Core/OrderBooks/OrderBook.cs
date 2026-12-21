@@ -4,7 +4,7 @@ using TradingEngine.Core.Trades;
 
 namespace TradingEngine.Core.OrderBooks;
 
-public sealed class OrderBook
+internal sealed class OrderBook
 {
     private readonly record struct OrderLocation(
         PriceLevel Level,
