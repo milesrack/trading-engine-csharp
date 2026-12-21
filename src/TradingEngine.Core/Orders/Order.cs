@@ -12,6 +12,7 @@ public sealed class Order
     public long PriceTicks { get; private set; }
     public int InitialQuantity { get; }
     public int RemainingQuantity { get; private set; }
+    public long FilledQuantity { get; private set; }
 
     public bool IsFilled => RemainingQuantity == 0;
 
@@ -65,6 +66,7 @@ public sealed class Order
         if (quantity > RemainingQuantity)
             throw new InvalidOperationException("Fill exceeds the remaining order quantity.");
 
+        FilledQuantity = checked(FilledQuantity + quantity);
         RemainingQuantity -= quantity;
     }
 }
