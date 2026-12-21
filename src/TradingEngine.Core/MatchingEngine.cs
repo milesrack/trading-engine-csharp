@@ -9,6 +9,8 @@ public sealed class MatchingEngine
 {
     private readonly Dictionary<int, OrderBook> _books = [];
 
+    public int InstrumentCount => _books.Count;
+
     public MatchingEngine(IEnumerable<Instrument> instruments)
     {
         ArgumentNullException.ThrowIfNull(instruments);

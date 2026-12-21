@@ -1,7 +1,10 @@
-﻿using Microsoft.Extensions.DependencyInjection;
+﻿using System.Diagnostics.Metrics;
+
+using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Logging;
 
+using TradingEngine.Core;
 using TradingEngine.Server;
 using TradingEngine.Server.Configuration;
 using TradingEngine.Server.Logging;
@@ -37,6 +40,9 @@ builder.Services.AddOptions<FileLoggerOptions>()
     .Validate(options => options.BatchSize > 0,
         "FileLogger:BatchSize must be positive.")
     .ValidateOnStart();
+
+var instruments = InstrumentConfiguration.Load(builder.Configuration);
+builder.Services.AddSingleton(new MatchingEngine(instruments));
 
 builder.Services.AddSingleton<ILoggerProvider, FileLoggerProvider>();
 builder.Services.AddHostedService<TradingEngineServer>();
