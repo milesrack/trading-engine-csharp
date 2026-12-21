@@ -48,7 +48,7 @@ public sealed class OrderBook
         if (!Instrument.TryGetPriceTicks(request.LimitPrice, out var priceTicks))
             return context.Reject(RejectionReason.InvalidPrice);
 
-        if (WouldTrade(request.Side, priceTicks))
+        if (GetMatchableLevel(request.Side, priceTicks) is not null)
             return context.Reject(RejectionReason.WouldTrade);
 
         var order = new Order(
@@ -97,7 +97,7 @@ public sealed class OrderBook
         if (priceTicks == order.PriceTicks && quantity == order.RemainingQuantity)
             return context.Reject(RejectionReason.NoChanges);
 
-        if (WouldTrade(order.Side, priceTicks))
+        if (GetMatchableLevel(order.Side, priceTicks) is not null)
             return context.Reject(RejectionReason.WouldTrade);
 
         if (priceTicks == order.PriceTicks)
@@ -163,10 +163,21 @@ public sealed class OrderBook
         _ => throw new ArgumentOutOfRangeException(nameof(side))
     };
 
-    private bool WouldTrade(Side side, long priceTicks) =>
-    side == Side.Buy
-        ? priceTicks >= BestAskTicks
-        : priceTicks <= BestBidTicks;
+    private PriceLevel? GetMatchableLevel(Side side, long priceTicks)
+    {
+        var opposite = side == Side.Buy ? _asks : _bids;
+
+        if (opposite.Count == 0)
+            return null;
+
+        var best = opposite.First().Value;
+
+        bool crosses = side == Side.Buy
+            ? priceTicks >= best.PriceTicks
+            : priceTicks <= best.PriceTicks;
+
+        return crosses ? best : null;
+    }
 
     private void AddResting(Order order)
     {
