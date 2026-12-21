@@ -1,5 +1,6 @@
 using TradingEngine.Core.Instruments;
 using TradingEngine.Core.Orders;
+using TradingEngine.Core.Trades;
 
 namespace TradingEngine.Core.OrderBooks;
 
@@ -17,6 +18,7 @@ public sealed class OrderBook
     private readonly Dictionary<long, OrderLocation> _orders = [];
 
     private long _lastOrderId;
+    private long _lastTradeId;
 
     public Instrument Instrument { get; }
     public int Count => _orders.Count;
@@ -31,25 +33,33 @@ public sealed class OrderBook
         Instrument = instrument;
     }
 
-    public OrderResponse SubmitPostOnly(RequestContext context, NewOrder request)
+    public OrderResponse SubmitPostOnly(RequestContext context, NewOrder request) =>
+        Submit(context, request, postOnly: true).Response;
+
+    public (OrderResponse Response, IReadOnlyList<Trade> Trades) SubmitLimit(
+        RequestContext context, NewOrder request) =>
+        Submit(context, request, postOnly: false);
+
+    private (OrderResponse Response, IReadOnlyList<Trade> Trades) Submit(
+        RequestContext context, NewOrder request, bool postOnly)
     {
         ArgumentNullException.ThrowIfNull(context);
         ArgumentNullException.ThrowIfNull(request);
 
         if (request.InstrumentId != Instrument.Id)
-            return context.Reject(RejectionReason.InstrumentNotFound);
+            return (context.Reject(RejectionReason.InstrumentNotFound), []);
 
         if (request.Side is not (Side.Buy or Side.Sell))
-            return context.Reject(RejectionReason.InvalidSide);
+            return (context.Reject(RejectionReason.InvalidSide), []);
 
         if (!Instrument.IsValidQuantity(request.Quantity))
-            return context.Reject(RejectionReason.InvalidQuantity);
+            return (context.Reject(RejectionReason.InvalidQuantity), []);
 
         if (!Instrument.TryGetPriceTicks(request.LimitPrice, out var priceTicks))
-            return context.Reject(RejectionReason.InvalidPrice);
+            return (context.Reject(RejectionReason.InvalidPrice), []);
 
-        if (GetMatchableLevel(request.Side, priceTicks) is not null)
-            return context.Reject(RejectionReason.WouldTrade);
+        if (postOnly && GetMatchableLevel(request.Side, priceTicks) is not null)
+            return (context.Reject(RejectionReason.WouldTrade), []);
 
         var order = new Order(
             Instrument,
@@ -59,15 +69,20 @@ public sealed class OrderBook
             priceTicks,
             request.Quantity);
 
-        AddResting(order);
+        IReadOnlyList<Trade> trades = postOnly ? [] : Match(context, order);
 
-        return new OrderAccepted(
+        if (!order.IsFilled)
+            AddResting(order);
+
+        var response = new OrderAccepted(
             context.RequestId,
             context.Timestamp,
             order.Key,
             order.Side,
             order.PriceTicks,
             order.InitialQuantity);
+
+        return (response, trades);
     }
 
     public OrderResponse ModifyPostOnly(RequestContext context, ModifyOrder request)
@@ -177,6 +192,42 @@ public sealed class OrderBook
             : priceTicks <= best.PriceTicks;
 
         return crosses ? best : null;
+    }
+
+    private IReadOnlyList<Trade> Match(RequestContext context, Order incoming)
+    {
+        List<Trade>? trades = null;
+
+        while (!incoming.IsFilled &&
+            GetMatchableLevel(incoming.Side, incoming.PriceTicks) is { } level)
+        {
+            while (!incoming.IsFilled && level.First is { } node)
+            {
+                var resting = node.Value;
+
+                int quantity = Math.Min(
+                    incoming.RemainingQuantity,
+                    resting.RemainingQuantity);
+
+                var trade = new Trade(
+                    checked(++_lastTradeId),
+                    context.RequestId,
+                    context.Timestamp,
+                    resting.Key,
+                    incoming.Key,
+                    incoming.Side,
+                    level.PriceTicks,
+                    quantity);
+
+                ApplyFill(resting.Key.OrderId, quantity);
+                incoming.ApplyFill(quantity);
+
+                trades ??= [];
+                trades.Add(trade);
+            }
+        }
+
+        return trades is null ? [] : trades.AsReadOnly();
     }
 
     private void AddResting(Order order)
