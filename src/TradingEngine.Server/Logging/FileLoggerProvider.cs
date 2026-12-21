@@ -1,7 +1,9 @@
 using System.Text.Json;
 using System.Threading.Channels;
+
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Options;
+
 using TradingEngine.Server.Configuration;
 
 namespace TradingEngine.Server.Logging;
@@ -28,10 +30,10 @@ internal sealed class FileLoggerProvider : ILoggerProvider, IAsyncDisposable
 
         var writer = new StreamWriter(path, new FileStreamOptions
         {
-           Mode = FileMode.Append,
-           Access = FileAccess.Write,
-           Share = FileShare.Read,
-           Options = FileOptions.Asynchronous
+            Mode = FileMode.Append,
+            Access = FileAccess.Write,
+            Share = FileShare.Read,
+            Options = FileOptions.Asynchronous
         });
 
         _writerTask = WriteAsync(writer);

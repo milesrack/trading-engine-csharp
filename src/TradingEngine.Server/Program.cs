@@ -1,8 +1,9 @@
 ﻿using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
+using Microsoft.Extensions.Logging;
+
 using TradingEngine.Server;
 using TradingEngine.Server.Configuration;
-using Microsoft.Extensions.Logging;
 using TradingEngine.Server.Logging;
 
 var builder = Host.CreateApplicationBuilder(new HostApplicationBuilderSettings
