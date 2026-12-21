@@ -78,12 +78,14 @@ public sealed class OrderBook
         if (request.Target.InstrumentId != Instrument.Id)
             return context.Reject(RejectionReason.InstrumentNotFound);
 
-        var order = FindOrder(request.Target.OrderId);
-
-        if (order is null || order.Owner != context.TraderId)
+        if (FindOwnedOrder(request.Target.OrderId, context.TraderId)
+            is not OrderLocation location)
+        {
             return context.Reject(RejectionReason.OrderNotFound);
+        }
 
-        Remove(order.Key.OrderId);
+        var order = location.Node.Value;
+        Remove(location);
 
         return new OrderCancelled(
             context.RequestId,
@@ -131,11 +133,21 @@ public sealed class OrderBook
         _orders.Add(order.Key.OrderId, new OrderLocation(level, node));
     }
 
-    private void Remove(long orderId)
+    private OrderLocation? FindOwnedOrder(long orderId, string traderId)
     {
-        var location = _orders[orderId];
+        if (_orders.TryGetValue(orderId, out var location) &&
+            location.Node.Value.Owner == traderId)
+        {
+            return location;
+        }
+
+        return null;
+    }
+
+    private void Remove(OrderLocation location)
+    {
         location.Level.Remove(location.Node);
-        RemoveFromIndex(orderId, location.Level);
+        RemoveFromIndex(location.Node.Value.Key.OrderId, location.Level);
     }
 
     private void RemoveFromIndex(long orderId, PriceLevel level)
