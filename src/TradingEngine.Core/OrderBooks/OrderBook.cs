@@ -1,3 +1,5 @@
+using System.Net.Sockets;
+
 using TradingEngine.Core.Instruments;
 using TradingEngine.Core.Orders;
 using TradingEngine.Core.Trades;
@@ -69,10 +71,7 @@ public sealed class OrderBook
             priceTicks,
             request.Quantity);
 
-        IReadOnlyList<Trade> trades = postOnly ? [] : Match(context, order);
-
-        if (!order.IsFilled)
-            AddResting(order);
+        var trades = MatchAndRest(context, order, postOnly);
 
         var response = new OrderAccepted(
             context.RequestId,
@@ -192,6 +191,17 @@ public sealed class OrderBook
             : priceTicks <= best.PriceTicks;
 
         return crosses ? best : null;
+    }
+
+    private IReadOnlyList<Trade> MatchAndRest(
+        RequestContext context, Order order, bool postOnly)
+    {
+        IReadOnlyList<Trade> trades = postOnly ? [] : Match(context, order);
+
+        if (!order.IsFilled)
+            AddResting(order);
+
+        return trades;
     }
 
     private IReadOnlyList<Trade> Match(RequestContext context, Order incoming)
