@@ -6,4 +6,5 @@ internal sealed class OrderEntryOptions
 
     public string Host { get; set; } = "localhost";
     public int Port { get; set; } = 50051;
+    public int MaxSessions { get; set; } = 64;
 }

@@ -1,5 +1,6 @@
 using System.Net;
 using System.Net.Sockets;
+using System.Runtime.CompilerServices;
 
 using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Logging;
@@ -7,6 +8,7 @@ using Microsoft.Extensions.Options;
 
 using TradingEngine.Core;
 using TradingEngine.Server.Configuration;
+using TradingEngine.Server.OrderEntry;
 
 namespace TradingEngine.Server;
 
@@ -15,16 +17,19 @@ internal sealed class TradingEngineServer : BackgroundService
     private readonly ILogger<TradingEngineServer> _logger;
     private readonly OrderEntryOptions _orderEntry;
     private readonly MatchingEngine _engine;
+    private readonly ILogger<ClientSession> _sessionLogger;
     private TcpListener? _listener;
 
     public TradingEngineServer(
         ILogger<TradingEngineServer> logger,
         IOptions<OrderEntryOptions> orderEntry,
-        MatchingEngine engine)
+        MatchingEngine engine,
+        ILogger<ClientSession> sessionLogger)
     {
         _logger = logger;
         _orderEntry = orderEntry.Value;
         _engine = engine;
+        _sessionLogger = sessionLogger;
     }
 
     public override async Task StartAsync(CancellationToken cancellationToken)
@@ -47,26 +52,36 @@ internal sealed class TradingEngineServer : BackgroundService
         var listener = _listener
             ?? throw new InvalidOperationException("Order entry listener has not started.");
 
+        var options = new ParallelOptions
+        {
+            MaxDegreeOfParallelism = _orderEntry.MaxSessions,
+            CancellationToken = stoppingToken
+        };
+
         try
         {
-            while (!stoppingToken.IsCancellationRequested)
-            {
-                using var client = await listener.AcceptTcpClientAsync(stoppingToken);
-
-                _logger.LogInformation(
-                    "Accepted order entry connection from {Endpoint}.",
-                    client.Client.RemoteEndPoint);
-            }
+            await Parallel.ForEachAsync(
+                AcceptClientsAsync(listener),
+                options,
+                (client, token) => new ClientSession(client, _sessionLogger).RunAsync(token));
         }
         catch (OperationCanceledException) when (stoppingToken.IsCancellationRequested)
         {
-            _logger.LogDebug("Order entry accept cancelled during shutdown.");
+            _logger.LogDebug("Order entry cancelled during shutdown.");
         }
         finally
         {
             listener.Stop();
             _logger.LogInformation("Order entry listener stopped");
         }
+    }
+
+    private static async IAsyncEnumerable<TcpClient> AcceptClientsAsync(
+        TcpListener listener,
+        [EnumeratorCancellation] CancellationToken cancellationToken = default)
+    {
+        while (!cancellationToken.IsCancellationRequested)
+            yield return await listener.AcceptTcpClientAsync(cancellationToken);
     }
 
     public override void Dispose()

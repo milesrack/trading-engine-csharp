@@ -21,6 +21,9 @@ builder.Services.AddOptions<OrderEntryOptions>()
     .Validate(
         options => Uri.CheckHostName(options.Host) != UriHostNameType.Unknown,
         "OrderEntry:Host must be a valid hostname or IP address.")
+    .Validate(
+        options => options.MaxSessions > 0,
+        "OrderEntry:MaxSessions must be positive.")
     .ValidateOnStart();
 
 builder.Services.AddOptions<FileLoggerOptions>()
