@@ -19,6 +19,22 @@ public static class OrderEntryProtocol
         Converters = { new OrderSideConverter() }
     };
 
+    public static Task WriteLogonAsync(
+        Stream stream, LogonRequest request, CancellationToken cancellationToken) =>
+        WriteAsync(stream, request, cancellationToken);
+
+    public static Task<LogonRequest?> ReadLogonAsync(
+        Stream stream, CancellationToken cancellationToken) =>
+        ReadAsync<LogonRequest>(stream, cancellationToken);
+
+    public static Task WriteLogonResponseAsync(
+        Stream stream, LogonResponse response, CancellationToken cancellationToken) =>
+        WriteAsync(stream, response, cancellationToken);
+
+    public static Task<LogonResponse?> ReadLogonResponseAsync(
+        Stream stream, CancellationToken cancellationToken) =>
+        ReadAsync<LogonResponse>(stream, cancellationToken);
+
     public static Task WriteRequestAsync(
         Stream stream, OrderRequest request, CancellationToken cancellationToken) =>
         WriteAsync(stream, request, cancellationToken);
