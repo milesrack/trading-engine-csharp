@@ -6,6 +6,7 @@ using TradingEngine.Core;
 using TradingEngine.Server;
 using TradingEngine.Server.Configuration;
 using TradingEngine.Server.Logging;
+using TradingEngine.Server.OrderEntry;
 
 var builder = Host.CreateApplicationBuilder(new HostApplicationBuilderSettings
 {
@@ -27,6 +28,10 @@ builder.Services.AddOptions<OrderEntryOptions>()
     .Validate(
         options => options.QueueCapacity > 0,
         "OrderEntry:QueueCapacity must be positive")
+    .Validate(
+        options => options.LogonTimeout >= TimeSpan.FromMilliseconds(1)
+            && options.LogonTimeout <= TimeSpan.FromMilliseconds(uint.MaxValue - 1),
+        "OrderEntry:LogonTimeout must be between 1 and 4294967294 milliseconds.")
     .ValidateOnStart();
 
 builder.Services.AddOptions<FileLoggerOptions>()
@@ -49,6 +54,7 @@ var instruments = InstrumentConfiguration.Load(builder.Configuration);
 builder.Services.AddSingleton(new MatchingEngine(instruments));
 
 builder.Services.AddSingleton<ILoggerProvider, FileLoggerProvider>();
+builder.Services.AddSingleton<TraderDirectory>();
 builder.Services.AddHostedService<TradingEngineServer>();
 
 var host = builder.Build();

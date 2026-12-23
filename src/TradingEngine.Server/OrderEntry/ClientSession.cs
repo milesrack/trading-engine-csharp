@@ -12,7 +12,9 @@ namespace TradingEngine.Server.OrderEntry;
 internal sealed class ClientSession(
     TcpClient client,
     ILogger<ClientSession> logger,
-    ChannelWriter<QueuedRequest> writer)
+    ChannelWriter<QueuedRequest> writer,
+    TraderDirectory traders,
+    TimeSpan logonTimeout)
 {
     private readonly Guid _sessionId = Guid.NewGuid();
     public async ValueTask RunAsync(CancellationToken cancellationToken)
@@ -26,6 +28,10 @@ internal sealed class ClientSession(
             logger.LogInformation("Session {SessionId} connected from {Endpoint}.", _sessionId, endpoint);
 
             var stream = connection.GetStream();
+            var traderId = await LogonAsync(stream, cancellationToken);
+
+            if (traderId is null)
+                return;
 
             while (!cancellationToken.IsCancellationRequested)
             {
@@ -34,7 +40,7 @@ internal sealed class ClientSession(
                 if (request is null)
                     break;
 
-                await writer.WriteAsync(new QueuedRequest(_sessionId, request), cancellationToken);
+                await writer.WriteAsync(new QueuedRequest(_sessionId, traderId, request), cancellationToken);
             }
         }
         catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
@@ -55,6 +61,32 @@ internal sealed class ClientSession(
         finally
         {
             logger.LogInformation("Session {SessionId} disconnected.", _sessionId);
+        }
+    }
+
+    private async Task<string?> LogonAsync(NetworkStream stream, CancellationToken cancellationToken)
+    {
+        using var timeout = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
+        timeout.CancelAfter(logonTimeout);
+
+        try
+        {
+            var request = await OrderEntryProtocol.ReadLogonAsync(stream, timeout.Token);
+
+            if (request is null)
+                return null;
+
+            var traderId = traders.Authenticate(request.Token);
+
+            await OrderEntryProtocol.WriteLogonResponseAsync(
+                stream, new LogonResponse(traderId), timeout.Token);
+
+            return traderId;
+        }
+        catch (OperationCanceledException) when (!cancellationToken.IsCancellationRequested && timeout.IsCancellationRequested)
+        {
+            logger.LogWarning("Logon timed out for session {SessionId}.", _sessionId);
+            return null;
         }
     }
 }

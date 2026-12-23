@@ -8,6 +8,7 @@ using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Options;
 
 using TradingEngine.Core;
+using TradingEngine.Core.Orders;
 using TradingEngine.Server.Configuration;
 using TradingEngine.Server.OrderEntry;
 
@@ -19,23 +20,29 @@ internal sealed class TradingEngineServer : BackgroundService
     private readonly OrderEntryOptions _orderEntry;
     private readonly MatchingEngine _engine;
     private readonly ILogger<ClientSession> _sessionLogger;
+    private readonly TraderDirectory _traders;
     private TcpListener? _listener;
 
     public TradingEngineServer(
         ILogger<TradingEngineServer> logger,
         IOptions<OrderEntryOptions> orderEntry,
         MatchingEngine engine,
-        ILogger<ClientSession> sessionLogger)
+        ILogger<ClientSession> sessionLogger,
+        TraderDirectory traders)
     {
         _logger = logger;
         _orderEntry = orderEntry.Value;
         _engine = engine;
         _sessionLogger = sessionLogger;
+        _traders = traders;
     }
 
     public override async Task StartAsync(CancellationToken cancellationToken)
     {
         var address = await ResolveAddressAsync(_orderEntry.Host, cancellationToken);
+
+        if (!IPAddress.IsLoopback(address))
+            throw new InvalidOperationException("Unencrypted order entry requires a loopback address.");
 
         _listener = new TcpListener(address, _orderEntry.Port);
         _listener.Start();
@@ -71,14 +78,16 @@ internal sealed class TradingEngineServer : BackgroundService
             await foreach (var item in queue.Reader.ReadAllAsync())
             {
                 sequence = checked(sequence + 1);
+                var context = new RequestContext(sequence, item.TraderId, DateTimeOffset.UtcNow);
                 var request = item.Request;
 
                 _logger.LogInformation(
-                    "Sequenced {RequestType} {ClientRequestId} from {SessionId} as {Sequence} for instrument {InstrumentId}.",
+                    "Sequenced {RequestType} {ClientRequestId} from {SessionId} as {RequestId} for {TraderId} on instrument {InstrumentId}.",
                     request.GetType().Name,
                     request.ClientRequestId,
                     item.SessionId,
-                    sequence,
+                    context.RequestId,
+                    context.TraderId,
                     request.InstrumentId);
             }
         }
@@ -103,7 +112,7 @@ internal sealed class TradingEngineServer : BackgroundService
             await Parallel.ForEachAsync(
                 AcceptClientsAsync(listener),
                 options,
-                (client, token) => new ClientSession(client, _sessionLogger, writer).RunAsync(token));
+                (client, token) => new ClientSession(client, _sessionLogger, writer, _traders, _orderEntry.LogonTimeout).RunAsync(token));
         }
         catch (OperationCanceledException) when (stoppingToken.IsCancellationRequested)
         {
