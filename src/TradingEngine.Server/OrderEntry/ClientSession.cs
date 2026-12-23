@@ -40,7 +40,11 @@ internal sealed class ClientSession(
                 if (request is null)
                     break;
 
-                await writer.WriteAsync(new QueuedRequest(_sessionId, traderId, request), cancellationToken);
+                var item = new QueuedRequest(_sessionId, traderId, request);
+                await writer.WriteAsync(item, cancellationToken);
+
+                var response = await item.Response.WaitAsync(cancellationToken);
+                await OrderEntryProtocol.WriteMessageAsync(stream, response, cancellationToken);
             }
         }
         catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)

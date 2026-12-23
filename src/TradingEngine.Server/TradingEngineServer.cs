@@ -73,22 +73,22 @@ internal sealed class TradingEngineServer : BackgroundService
 
         try
         {
+            var handler = new OrderRequestHandler(_engine);
             long sequence = 0;
 
             await foreach (var item in queue.Reader.ReadAllAsync())
             {
                 sequence = checked(sequence + 1);
                 var context = new RequestContext(sequence, item.TraderId, DateTimeOffset.UtcNow);
-                var request = item.Request;
+                var (response, trades) = handler.Handle(context, item.Request);
+                item.Complete(response);
 
                 _logger.LogInformation(
-                    "Sequenced {RequestType} {ClientRequestId} from {SessionId} as {RequestId} for {TraderId} on instrument {InstrumentId}.",
-                    request.GetType().Name,
-                    request.ClientRequestId,
-                    item.SessionId,
+                    "Processed request {RequestId} from {SessionId} with {ResponseType} and {TradeCount} trades.",
                     context.RequestId,
-                    context.TraderId,
-                    request.InstrumentId);
+                    item.SessionId,
+                    response.GetType().Name,
+                    trades.Count);
             }
         }
         finally
