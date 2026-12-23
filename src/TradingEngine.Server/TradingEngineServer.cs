@@ -1,3 +1,4 @@
+using System.Collections.Concurrent;
 using System.Net;
 using System.Net.Sockets;
 using System.Runtime.CompilerServices;
@@ -21,6 +22,7 @@ internal sealed class TradingEngineServer : BackgroundService
     private readonly MatchingEngine _engine;
     private readonly ILogger<ClientSession> _sessionLogger;
     private readonly TraderDirectory _traders;
+    private readonly ConcurrentDictionary<string, SessionOutbox> _outboxes = new(StringComparer.Ordinal);
     private TcpListener? _listener;
 
     public TradingEngineServer(
@@ -81,7 +83,16 @@ internal sealed class TradingEngineServer : BackgroundService
                 sequence = checked(sequence + 1);
                 var context = new RequestContext(sequence, item.TraderId, DateTimeOffset.UtcNow);
                 var (response, trades) = handler.Handle(context, item.Request);
-                item.Complete(response);
+
+                if (_outboxes.TryGetValue(item.TraderId, out var origin) && origin.SessionId == item.SessionId)
+                    origin.Post(response);
+
+                foreach (var trade in trades)
+                {
+                    var (resting, incoming) = ExecutionReport.FromTrade(trade);
+                    RouteExecution(resting);
+                    RouteExecution(incoming);
+                }
 
                 _logger.LogInformation(
                     "Processed request {RequestId} from {SessionId} with {ResponseType} and {TradeCount} trades.",
@@ -89,16 +100,6 @@ internal sealed class TradingEngineServer : BackgroundService
                     item.SessionId,
                     response.GetType().Name,
                     trades.Count);
-
-                if (_logger.IsEnabled(LogLevel.Debug))
-                {
-                    foreach (var trade in trades)
-                    {
-                        var (resting, incoming) = ExecutionReport.FromTrade(trade);
-                        LogExecution(resting);
-                        LogExecution(incoming);
-                    }
-                }
             }
         }
         finally
@@ -108,8 +109,14 @@ internal sealed class TradingEngineServer : BackgroundService
         }
     }
 
-    private void LogExecution(ExecutionReport report)
+    private void RouteExecution(ExecutionReport report)
     {
+        if (_outboxes.TryGetValue(report.TraderId, out var outbox))
+            outbox.Post(report.Message);
+        else
+            _logger.LogWarning("No active session for the trade {TradeId} on instrument {InstrumentId}.",
+            report.Message.TradeId, report.Message.InstrumentId);
+
         var message = report.Message;
 
         _logger.LogDebug(
@@ -135,7 +142,13 @@ internal sealed class TradingEngineServer : BackgroundService
             await Parallel.ForEachAsync(
                 AcceptClientsAsync(listener),
                 options,
-                (client, token) => new ClientSession(client, _sessionLogger, writer, _traders, _orderEntry.LogonTimeout).RunAsync(token));
+                (client, token) => new ClientSession(
+                    client,
+                    _sessionLogger,
+                    writer,
+                    _traders,
+                    _orderEntry,
+                    _outboxes).RunAsync(token));
         }
         catch (OperationCanceledException) when (stoppingToken.IsCancellationRequested)
         {
