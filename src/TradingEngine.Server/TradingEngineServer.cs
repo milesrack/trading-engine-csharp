@@ -89,6 +89,16 @@ internal sealed class TradingEngineServer : BackgroundService
                     item.SessionId,
                     response.GetType().Name,
                     trades.Count);
+
+                if (_logger.IsEnabled(LogLevel.Debug))
+                {
+                    foreach (var trade in trades)
+                    {
+                        var (resting, incoming) = ExecutionReport.FromTrade(trade);
+                        LogExecution(resting);
+                        LogExecution(incoming);
+                    }
+                }
             }
         }
         finally
@@ -96,6 +106,19 @@ internal sealed class TradingEngineServer : BackgroundService
             sessions.Cancel();
             await producers;
         }
+    }
+
+    private void LogExecution(ExecutionReport report)
+    {
+        var message = report.Message;
+
+        _logger.LogDebug(
+            "Trade {TradeId} on instrument {InstrumentId} filled {Quantity} units of order {OrderId} at {PriceTicks} ticks.",
+            message.TradeId,
+            message.InstrumentId,
+            message.Quantity,
+            message.OrderId,
+            message.PriceTicks);
     }
 
     private async Task RunSessionsAsync(
