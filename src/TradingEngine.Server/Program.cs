@@ -29,6 +29,9 @@ builder.Services.AddOptions<OrderEntryOptions>()
         options => options.QueueCapacity > 0,
         "OrderEntry:QueueCapacity must be positive")
     .Validate(
+        options => options.OutboundCapacity > 0,
+        "OrderEntry:OutboundCapacity must be positive.")
+    .Validate(
         options => options.LogonTimeout >= TimeSpan.FromMilliseconds(1)
             && options.LogonTimeout <= TimeSpan.FromMilliseconds(uint.MaxValue - 1),
         "OrderEntry:LogonTimeout must be between 1 and 4294967294 milliseconds.")
