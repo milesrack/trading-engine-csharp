@@ -6,8 +6,8 @@ public sealed record Trade(
     long TradeId,
     long RequestId,
     DateTimeOffset Timestamp,
-    OrderKey RestingOrder,
-    OrderKey IncomingOrder,
+    TradeParticipant Resting,
+    TradeParticipant Incoming,
     Side IncomingSide,
     long PriceTicks,
     int Quantity);

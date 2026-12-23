@@ -230,8 +230,8 @@ internal sealed class OrderBook
                     checked(++_lastTradeId),
                     context.RequestId,
                     context.Timestamp,
-                    resting.Key,
-                    incoming.Key,
+                    new TradeParticipant(resting.Key, resting.Owner),
+                    new TradeParticipant(incoming.Key, incoming.Owner),
                     incoming.Side,
                     level.PriceTicks,
                     quantity);
