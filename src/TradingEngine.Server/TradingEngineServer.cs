@@ -1,6 +1,7 @@
 using System.Net;
 using System.Net.Sockets;
 using System.Runtime.CompilerServices;
+using System.Threading.Channels;
 
 using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Logging;
@@ -52,6 +53,45 @@ internal sealed class TradingEngineServer : BackgroundService
         var listener = _listener
             ?? throw new InvalidOperationException("Order entry listener has not started.");
 
+        var queue = Channel.CreateBounded<QueuedRequest>(
+            new BoundedChannelOptions(_orderEntry.QueueCapacity)
+            {
+                SingleReader = true,
+                SingleWriter = false,
+                FullMode = BoundedChannelFullMode.Wait
+            });
+
+        using var sessions = CancellationTokenSource.CreateLinkedTokenSource(stoppingToken);
+        var producers = RunSessionsAsync(listener, queue.Writer, sessions.Token);
+
+        try
+        {
+            long sequence = 0;
+
+            await foreach (var item in queue.Reader.ReadAllAsync())
+            {
+                sequence = checked(sequence + 1);
+                var request = item.Request;
+
+                _logger.LogInformation(
+                    "Sequenced {RequestType} {ClientRequestId} from {SessionId} as {Sequence} for instrument {InstrumentId}.",
+                    request.GetType().Name,
+                    request.ClientRequestId,
+                    item.SessionId,
+                    sequence,
+                    request.InstrumentId);
+            }
+        }
+        finally
+        {
+            sessions.Cancel();
+            await producers;
+        }
+    }
+
+    private async Task RunSessionsAsync(
+        TcpListener listener, ChannelWriter<QueuedRequest> writer, CancellationToken stoppingToken)
+    {
         var options = new ParallelOptions
         {
             MaxDegreeOfParallelism = _orderEntry.MaxSessions,
@@ -63,7 +103,7 @@ internal sealed class TradingEngineServer : BackgroundService
             await Parallel.ForEachAsync(
                 AcceptClientsAsync(listener),
                 options,
-                (client, token) => new ClientSession(client, _sessionLogger).RunAsync(token));
+                (client, token) => new ClientSession(client, _sessionLogger, writer).RunAsync(token));
         }
         catch (OperationCanceledException) when (stoppingToken.IsCancellationRequested)
         {
@@ -71,6 +111,7 @@ internal sealed class TradingEngineServer : BackgroundService
         }
         finally
         {
+            writer.TryComplete();
             listener.Stop();
             _logger.LogInformation("Order entry listener stopped");
         }

@@ -1,6 +1,7 @@
 using System.Net;
 using System.Net.Sockets;
 using System.Text.Json;
+using System.Threading.Channels;
 
 using Microsoft.Extensions.Logging;
 
@@ -8,8 +9,12 @@ using TradingEngine.Contracts.OrderEntry;
 
 namespace TradingEngine.Server.OrderEntry;
 
-internal sealed class ClientSession(TcpClient client, ILogger<ClientSession> logger)
+internal sealed class ClientSession(
+    TcpClient client,
+    ILogger<ClientSession> logger,
+    ChannelWriter<QueuedRequest> writer)
 {
+    private readonly Guid _sessionId = Guid.NewGuid();
     public async ValueTask RunAsync(CancellationToken cancellationToken)
     {
         using var connection = client;
@@ -18,7 +23,7 @@ internal sealed class ClientSession(TcpClient client, ILogger<ClientSession> log
         try
         {
             endpoint = connection.Client.RemoteEndPoint;
-            logger.LogInformation("Order entry client {Endpoint} connected.", endpoint);
+            logger.LogInformation("Session {SessionId} connected from {Endpoint}.", _sessionId, endpoint);
 
             var stream = connection.GetStream();
 
@@ -29,12 +34,7 @@ internal sealed class ClientSession(TcpClient client, ILogger<ClientSession> log
                 if (request is null)
                     break;
 
-                logger.LogInformation(
-                    "Received {RequestType} {ClientRequestId} for instrument {InstrumentId} from {Endpoint}",
-                    request.GetType().Name,
-                    request.ClientRequestId,
-                    request.InstrumentId,
-                    endpoint);
+                await writer.WriteAsync(new QueuedRequest(_sessionId, request), cancellationToken);
             }
         }
         catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
@@ -54,7 +54,7 @@ internal sealed class ClientSession(TcpClient client, ILogger<ClientSession> log
         }
         finally
         {
-            logger.LogInformation("Order entry client {Endpoint} disconnected.", endpoint);
+            logger.LogInformation("Session {SessionId} disconnected.", _sessionId);
         }
     }
 }

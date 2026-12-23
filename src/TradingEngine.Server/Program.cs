@@ -24,6 +24,9 @@ builder.Services.AddOptions<OrderEntryOptions>()
     .Validate(
         options => options.MaxSessions > 0,
         "OrderEntry:MaxSessions must be positive.")
+    .Validate(
+        options => options.QueueCapacity > 0,
+        "OrderEntry:QueueCapacity must be positive")
     .ValidateOnStart();
 
 builder.Services.AddOptions<FileLoggerOptions>()
