@@ -3,6 +3,7 @@ using System.Text.Json;
 
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
+using Microsoft.Extensions.Options;
 
 using TradingEngine.Client;
 using TradingEngine.Client.Configuration;
@@ -38,14 +39,26 @@ if (string.IsNullOrWhiteSpace(token))
 builder.Services.AddSingleton<OrderEntryClient>();
 
 using var host = builder.Build();
+
+try
+{
+    _ = host.Services.GetRequiredService<IOptions<OrderEntryOptions>>().Value;
+}
+catch (Exception ex) when (ex is OptionsValidationException or InvalidOperationException)
+{
+    Console.Error.WriteLine(ex.Message);
+    return 1;
+}
+
 await host.StartAsync();
 
 var lifetime = host.Services.GetRequiredService<IHostApplicationLifetime>();
-var client = host.Services.GetRequiredService<OrderEntryClient>();
 var stoppingToken = lifetime.ApplicationStopping;
 
 try
 {
+    var client = host.Services.GetRequiredService<OrderEntryClient>();
+
     await client.RunAsync(token, stoppingToken);
     return 0;
 }
@@ -54,8 +67,7 @@ catch (OperationCanceledException) when (stoppingToken.IsCancellationRequested)
     return 0;
 }
 catch (Exception ex) when (ex is SocketException or IOException or TimeoutException
-    or UnauthorizedAccessException or InvalidDataException or JsonException
-    or NotSupportedException or InvalidOperationException)
+    or UnauthorizedAccessException or InvalidDataException or JsonException or NotSupportedException)
 {
     Console.Error.WriteLine(ex.Message);
     return 1;

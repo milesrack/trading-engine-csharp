@@ -7,9 +7,9 @@ using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Options;
 
+using TradingEngine.Contracts.OrderEntry;
 using TradingEngine.Core;
 using TradingEngine.Core.Orders;
-using TradingEngine.Contracts.OrderEntry;
 using TradingEngine.Server.Configuration;
 using TradingEngine.Server.OrderEntry;
 

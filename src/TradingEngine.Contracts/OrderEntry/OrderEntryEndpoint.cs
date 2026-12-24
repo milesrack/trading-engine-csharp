@@ -10,7 +10,7 @@ public static class OrderEntryEndpoint
         var address = await ResolveAddressAsync(host, cancellationToken);
 
         if (!IPAddress.IsLoopback(address))
-            throw new InvalidOperationException(
+            throw new InvalidDataException(
                 "Unencrypted order entry requires a loopback address.");
 
         return new IPEndPoint(address, port);
@@ -28,7 +28,7 @@ public static class OrderEntryEndpoint
         var addresses = await Dns.GetHostAddressesAsync(host, cancellationToken);
 
         if (addresses.Length != 1)
-            throw new InvalidOperationException(
+            throw new InvalidDataException(
                 $"Order entry host '{host}' must resolve to a single address. Configure an explicit IP address.");
 
         return addresses[0];

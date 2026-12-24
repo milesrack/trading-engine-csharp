@@ -10,7 +10,7 @@ namespace TradingEngine.Client;
 internal sealed class OrderEntryClient(IOptions<OrderEntryOptions> options)
 {
     private readonly OrderEntryOptions _orderEntry = options.Value;
-    readonly TimeSpan _connectionTimeout = options.Value.ConnectionTimeout;
+
     public async Task RunAsync(string token, CancellationToken cancellationToken)
     {
         using var client = new TcpClient();
