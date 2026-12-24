@@ -1,5 +1,4 @@
 using System.Collections.Concurrent;
-using System.Net;
 using System.Net.Sockets;
 using System.Runtime.CompilerServices;
 using System.Threading.Channels;
@@ -10,8 +9,10 @@ using Microsoft.Extensions.Options;
 
 using TradingEngine.Core;
 using TradingEngine.Core.Orders;
+using TradingEngine.Contracts.OrderEntry;
 using TradingEngine.Server.Configuration;
 using TradingEngine.Server.OrderEntry;
+using System.Net;
 
 namespace TradingEngine.Server;
 
@@ -41,12 +42,10 @@ internal sealed class TradingEngineServer : BackgroundService
 
     public override async Task StartAsync(CancellationToken cancellationToken)
     {
-        var address = await ResolveAddressAsync(_orderEntry.Host, cancellationToken);
+        var endpoint = await OrderEntryEndpoint.ResolveAsync(
+            _orderEntry.Host, _orderEntry.Port, cancellationToken);
 
-        if (!IPAddress.IsLoopback(address))
-            throw new InvalidOperationException("Unencrypted order entry requires a loopback address.");
-
-        _listener = new TcpListener(address, _orderEntry.Port);
+        _listener = new TcpListener(endpoint);
         _listener.Start();
 
         _logger.LogInformation(
@@ -174,23 +173,5 @@ internal sealed class TradingEngineServer : BackgroundService
     {
         base.Dispose();
         _listener?.Dispose();
-    }
-
-    private static async Task<IPAddress> ResolveAddressAsync(
-        string host, CancellationToken cancellationToken)
-    {
-        if (IPAddress.TryParse(host, out var address))
-            return address;
-
-        if (host.Equals("localhost", StringComparison.OrdinalIgnoreCase))
-            return IPAddress.Loopback;
-
-        var addresses = await Dns.GetHostAddressesAsync(host, cancellationToken);
-
-        if (addresses.Length != 1)
-            throw new InvalidOperationException(
-                $"Order entry host '{host}' must resolve to a single address. Configure an explicit IP address.");
-
-        return addresses[0];
     }
 }
