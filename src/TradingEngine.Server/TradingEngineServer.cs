@@ -12,7 +12,6 @@ using TradingEngine.Core.Orders;
 using TradingEngine.Contracts.OrderEntry;
 using TradingEngine.Server.Configuration;
 using TradingEngine.Server.OrderEntry;
-using System.Net;
 
 namespace TradingEngine.Server;
 
