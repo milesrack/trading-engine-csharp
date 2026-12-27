@@ -22,6 +22,7 @@ internal sealed class TradingEngineServer : BackgroundService
     private readonly MatchingEngine _engine;
     private readonly ILogger<ClientSession> _sessionLogger;
     private readonly TraderDirectory _traders;
+    private readonly IReadOnlyList<InstrumentDefinition> _instruments;
     private readonly ConcurrentDictionary<string, SessionOutbox> _outboxes = new(StringComparer.Ordinal);
     private TcpListener? _listener;
 
@@ -30,13 +31,15 @@ internal sealed class TradingEngineServer : BackgroundService
         IOptions<OrderEntryOptions> orderEntry,
         MatchingEngine engine,
         ILogger<ClientSession> sessionLogger,
-        TraderDirectory traders)
+        TraderDirectory traders,
+        IReadOnlyList<InstrumentDefinition> instruments)
     {
         _logger = logger;
         _orderEntry = orderEntry.Value;
         _engine = engine;
         _sessionLogger = sessionLogger;
         _traders = traders;
+        _instruments = instruments;
     }
 
     public override async Task StartAsync(CancellationToken cancellationToken)
@@ -146,6 +149,7 @@ internal sealed class TradingEngineServer : BackgroundService
                     writer,
                     _traders,
                     _orderEntry,
+                    _instruments,
                     _outboxes).RunAsync(token));
         }
         catch (OperationCanceledException) when (stoppingToken.IsCancellationRequested)

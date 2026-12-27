@@ -17,6 +17,7 @@ internal sealed class ClientSession(
     ChannelWriter<QueuedRequest> writer,
     TraderDirectory traders,
     OrderEntryOptions options,
+    IReadOnlyList<InstrumentDefinition> instruments,
     ConcurrentDictionary<string, SessionOutbox> outboxes)
 {
     private readonly SessionOutbox _outbox = new(options.OutboundCapacity);
@@ -119,8 +120,10 @@ internal sealed class ClientSession(
             if (traderId is not null && outboxes.TryAdd(traderId, _outbox))
                 _registeredTrader = traderId;
 
-            await OrderEntryProtocol.WriteLogonResponseAsync(
-                stream, new LogonResponse(_registeredTrader), timeout.Token);
+            var response = new LogonResponse(
+                _registeredTrader, _registeredTrader is null ? [] : instruments);
+
+            await OrderEntryProtocol.WriteLogonResponseAsync(stream, response, timeout.Token);
 
             return _registeredTrader;
         }

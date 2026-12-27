@@ -2,6 +2,7 @@
 using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Logging;
 
+using TradingEngine.Contracts.OrderEntry;
 using TradingEngine.Core;
 using TradingEngine.Server;
 using TradingEngine.Server.Configuration;
@@ -55,6 +56,10 @@ builder.Services.AddOptions<FileLoggerOptions>()
 
 var instruments = InstrumentConfiguration.Load(builder.Configuration);
 builder.Services.AddSingleton(new MatchingEngine(instruments));
+
+builder.Services.AddSingleton<IReadOnlyList<InstrumentDefinition>>(
+    instruments.Select(i => new InstrumentDefinition(i.Id, i.Symbol, i.TickSize, i.LotSize))
+        .ToArray());
 
 builder.Services.AddSingleton<ILoggerProvider, FileLoggerProvider>();
 builder.Services.AddSingleton<TraderDirectory>();

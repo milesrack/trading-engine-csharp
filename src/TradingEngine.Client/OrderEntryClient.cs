@@ -2,6 +2,7 @@ using System.Net.Sockets;
 
 using Microsoft.Extensions.Options;
 
+using TradingEngine.Client.Commands;
 using TradingEngine.Client.Configuration;
 using TradingEngine.Contracts.OrderEntry;
 
@@ -15,14 +16,33 @@ internal sealed class OrderEntryClient(IOptions<OrderEntryOptions> options)
     {
         using var client = new TcpClient();
 
-        var traderId = await ConnectAsync(client, token, cancellationToken);
+        var response = await ConnectAsync(client, token, cancellationToken);
+        var traderId = response.TraderId
+            ?? throw new UnauthorizedAccessException("Logon rejected.");
+
+        var instruments = IndexInstruments(response.Instruments);
         Console.WriteLine($"Connected to {client.Client.RemoteEndPoint} as {traderId}. Press Ctrl+C to disconnect.");
 
         var session = new OrderEntrySession(client.GetStream());
-        await session.ReceiveAsync(cancellationToken);
+        using var connected = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
+
+        var receiving = session.ReceiveAsync(connected.Token);
+        var sending = SendCommandAsync(session, instruments, connected.Token);
+
+        await Task.WhenAny(receiving, sending);
+        connected.Cancel();
+
+        try
+        {
+            await Task.WhenAll(receiving, sending);
+        }
+        catch (OperationCanceledException) when (sending.IsCompletedSuccessfully)
+        {
+            // The user exited or standard input reached EOF.
+        }
     }
 
-    private async Task<string> ConnectAsync(
+    private async Task<LogonResponse> ConnectAsync(
         TcpClient client, string token, CancellationToken cancellationToken)
     {
         using var timeout = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
@@ -39,15 +59,76 @@ internal sealed class OrderEntryClient(IOptions<OrderEntryOptions> options)
             await OrderEntryProtocol.WriteLogonAsync(
                 stream, new LogonRequest(token), timeout.Token);
 
-            var response = await OrderEntryProtocol.ReadLogonResponseAsync(stream, timeout.Token)
+            return await OrderEntryProtocol.ReadLogonResponseAsync(stream, timeout.Token)
                 ?? throw new EndOfStreamException("The server disconnected during logon.");
-
-            return response.TraderId
-                ?? throw new UnauthorizedAccessException("Logon rejected.");
         }
         catch (OperationCanceledException ex) when (!cancellationToken.IsCancellationRequested && timeout.IsCancellationRequested)
         {
             throw new TimeoutException("Connection or logon timed out.", ex);
+        }
+    }
+
+    private static Dictionary<string, InstrumentDefinition> IndexInstruments(
+        IReadOnlyList<InstrumentDefinition> instruments)
+    {
+        var bySymbol = new Dictionary<string, InstrumentDefinition>(StringComparer.Ordinal);
+        var ids = new HashSet<int>();
+
+        if (instruments.Count == 0)
+            throw new InvalidDataException("The server returned no instruments.");
+
+        foreach (var i in instruments)
+        {
+            if (i is null || i.Id <= 0 || i.TickSize <= 0 || i.LotSize <= 0
+                || string.IsNullOrWhiteSpace(i.Symbol) || i.Symbol != i.Symbol.Trim().ToUpperInvariant()
+                || !ids.Add(i.Id) || !bySymbol.TryAdd(i.Symbol, i))
+                throw new InvalidDataException("Invalid or duplicate instrument definition.");
+        }
+
+        return bySymbol;
+    }
+
+    private static async Task SendCommandAsync(
+        OrderEntrySession session,
+        IReadOnlyDictionary<string, InstrumentDefinition> instruments,
+        CancellationToken cancellationToken)
+    {
+        long requestId = 0;
+
+        while (true)
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            var line = await Task.Run(Console.ReadLine, cancellationToken).WaitAsync(cancellationToken);
+
+            if (line is null || line.Trim().Equals("exit", StringComparison.OrdinalIgnoreCase))
+                return;
+
+            var (command, error) = OrderCommandParser.Parse(line);
+
+            if (error is not null)
+                Console.Error.WriteLine(error);
+
+            if (command is null)
+                continue;
+
+            if (!instruments.TryGetValue(command.Symbol, out var instrument))
+            {
+                Console.Error.WriteLine($"Unknown instrument '{command.Symbol}'.");
+                continue;
+            }
+
+            var id = checked(++requestId);
+            OrderRequest request = command switch
+            {
+                SubmitCommand s => new SubmitOrderRequest(
+                    id, instrument.Id, s.Side, s.LimitPrice, s.Quantity, s.PostOnly),
+                ModifyCommand m => new ModifyOrderRequest(
+                    id, instrument.Id, m.OrderId, m.LimitPrice, m.NewRemainingQuantity, m.PostOnly),
+                CancelCommand c => new CancelOrderRequest(id, instrument.Id, c.OrderId),
+                _ => throw new InvalidOperationException("Unknown order command.")
+            };
+
+            await session.SendAsync(request, cancellationToken);
         }
     }
 }
