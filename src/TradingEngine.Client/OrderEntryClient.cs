@@ -18,17 +18,8 @@ internal sealed class OrderEntryClient(IOptions<OrderEntryOptions> options)
         var traderId = await ConnectAsync(client, token, cancellationToken);
         Console.WriteLine($"Connected to {client.Client.RemoteEndPoint} as {traderId}. Press Ctrl+C to disconnect.");
 
-        var stream = client.GetStream();
-
-        while (!cancellationToken.IsCancellationRequested)
-        {
-            var message = await OrderEntryProtocol.ReadMessageAsync(stream, cancellationToken);
-
-            if (message is null)
-                throw new EndOfStreamException("The server closed the connection");
-
-            Console.WriteLine(message);
-        }
+        var session = new OrderEntrySession(client.GetStream());
+        await session.ReceiveAsync(cancellationToken);
     }
 
     private async Task<string> ConnectAsync(
