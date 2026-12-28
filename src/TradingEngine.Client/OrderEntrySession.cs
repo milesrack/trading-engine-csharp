@@ -8,6 +8,7 @@ internal sealed class OrderEntrySession(Stream stream)
 {
     private readonly ConcurrentDictionary<long, OrderRequest> _pending = new();
     private long _lastRequestId;
+    public SessionHistory History { get; } = new();
 
     public async Task SendAsync(OrderRequest request, CancellationToken cancellationToken)
     {
@@ -33,10 +34,12 @@ internal sealed class OrderEntrySession(Stream stream)
             {
                 case OrderResponseMessage response:
                     var request = Match(response);
+                    History.Record(response);
                     Console.WriteLine($"{request.GetType().Name} #{request.ClientRequestId} -> {response}");
                     break;
 
                 case ExecutionMessage execution:
+                    History.Record(execution);
                     Console.WriteLine(execution);
                     break;
 

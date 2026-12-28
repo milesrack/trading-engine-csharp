@@ -88,6 +88,15 @@ internal sealed class OrderEntryClient(IOptions<OrderEntryOptions> options)
         return bySymbol;
     }
 
+    private static void PrintHistory<T>(T[] entries, string emptyMessage)
+    {
+        if (entries.Length == 0)
+            Console.WriteLine(emptyMessage);
+
+        foreach (var entry in entries)
+            Console.WriteLine(entry);
+    }
+
     private static async Task SendCommandAsync(
         OrderEntrySession session,
         IReadOnlyDictionary<string, InstrumentDefinition> instruments,
@@ -102,6 +111,18 @@ internal sealed class OrderEntryClient(IOptions<OrderEntryOptions> options)
 
             if (line is null || line.Trim().Equals("exit", StringComparison.OrdinalIgnoreCase))
                 return;
+
+            if (line.Trim().Equals("orders", StringComparison.OrdinalIgnoreCase))
+            {
+                PrintHistory(session.History.GetOrders(), "No orders accepted this session.");
+                continue;
+            }
+
+            if (line.Trim().Equals("trades", StringComparison.OrdinalIgnoreCase))
+            {
+                PrintHistory(session.History.GetTrades(), "No executions received this session.");
+                continue;
+            }
 
             var (command, error) = OrderCommandParser.Parse(line);
 
