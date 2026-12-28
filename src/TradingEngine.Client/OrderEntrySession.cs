@@ -4,7 +4,7 @@ using TradingEngine.Contracts.OrderEntry;
 
 namespace TradingEngine.Client;
 
-internal sealed class OrderEntrySession(Stream stream)
+internal sealed class OrderEntrySession(Stream stream, Action<ServerMessage> notify)
 {
     private readonly ConcurrentDictionary<long, OrderRequest> _pending = new();
     private long _lastRequestId;
@@ -32,22 +32,11 @@ internal sealed class OrderEntrySession(Stream stream)
             var message = await OrderEntryProtocol.ReadMessageAsync(stream, cancellationToken)
                 ?? throw new EndOfStreamException("The server closed the connection.");
 
-            switch (message)
-            {
-                case OrderResponseMessage response:
-                    var request = Match(response);
-                    History.Record(response);
-                    Console.WriteLine($"{request.GetType().Name} #{request.ClientRequestId} -> {response}");
-                    break;
+            if (message is OrderResponseMessage response)
+                Match(response);
 
-                case ExecutionMessage execution:
-                    History.Record(execution);
-                    Console.WriteLine(execution);
-                    break;
-
-                default:
-                    throw new InvalidDataException("Unexpected server message.");
-            }
+            History.Record(message);
+            notify(message);
 
             if (message is OrderResponseMessage completed)
             {
@@ -77,7 +66,7 @@ internal sealed class OrderEntrySession(Stream stream)
         }
     }
 
-    private OrderRequest Match(OrderResponseMessage response)
+    private void Match(OrderResponseMessage response)
     {
         var id = response.ClientRequestId;
 
@@ -95,7 +84,5 @@ internal sealed class OrderEntrySession(Stream stream)
 
         if (!matches || request.InstrumentId != response.InstrumentId)
             throw new InvalidDataException($"Response does not match request #{id}.");
-
-        return request;
     }
 }

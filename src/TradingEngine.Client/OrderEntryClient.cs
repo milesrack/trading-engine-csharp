@@ -21,13 +21,14 @@ internal sealed class OrderEntryClient(IOptions<OrderEntryOptions> options)
             ?? throw new UnauthorizedAccessException("Logon rejected.");
 
         var instruments = IndexInstruments(response.Instruments);
-        Console.WriteLine($"Connected to {client.Client.RemoteEndPoint} as {traderId}. Press Ctrl+C to disconnect.");
+        Console.WriteLine($"Connected to {client.Client.RemoteEndPoint} as {traderId}. Type help for commands.");
 
-        var session = new OrderEntrySession(client.GetStream());
+        var terminal = new TradingTerminal(instruments.Values);
+        var session = new OrderEntrySession(client.GetStream(), terminal.Notify);
         using var connected = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
 
         var receiving = session.ReceiveAsync(connected.Token);
-        var sending = SendCommandAsync(session, instruments, connected.Token);
+        var sending = SendCommandAsync(session, terminal, instruments, connected.Token);
 
         await Task.WhenAny(receiving, sending);
         connected.Cancel();
@@ -88,17 +89,9 @@ internal sealed class OrderEntryClient(IOptions<OrderEntryOptions> options)
         return bySymbol;
     }
 
-    private static void PrintHistory<T>(T[] entries, string emptyMessage)
-    {
-        if (entries.Length == 0)
-            Console.WriteLine(emptyMessage);
-
-        foreach (var entry in entries)
-            Console.WriteLine(entry);
-    }
-
     private async Task SendCommandAsync(
         OrderEntrySession session,
+        TradingTerminal terminal,
         IReadOnlyDictionary<string, InstrumentDefinition> instruments,
         CancellationToken cancellationToken)
     {
@@ -107,37 +100,52 @@ internal sealed class OrderEntryClient(IOptions<OrderEntryOptions> options)
         while (true)
         {
             cancellationToken.ThrowIfCancellationRequested();
-            var line = await Task.Run(Console.ReadLine, cancellationToken).WaitAsync(cancellationToken);
+            var line = await terminal.ReadAsync(cancellationToken);
 
-            if (line is null || line.Trim().Equals("exit", StringComparison.OrdinalIgnoreCase))
+            switch (line?.Trim().ToLowerInvariant())
             {
-                await session.DrainAsync(_orderEntry.ShutdownTimeout, cancellationToken);
-                return;
-            }
+                case null:
+                case "exit":
+                    await session.DrainAsync(_orderEntry.ShutdownTimeout, cancellationToken);
+                    return;
 
-            if (line.Trim().Equals("orders", StringComparison.OrdinalIgnoreCase))
-            {
-                PrintHistory(session.History.GetOrders(), "No orders accepted this session.");
-                continue;
-            }
+                case "help":
+                    terminal.Write("""
+                        buy|sell SYMBOL QUANTITY PRICE [--post-only]
+                        modify SYMBOL ORDER_ID PRICE REMAINING_QUANTITY [--post-only]
+                        cancel SYMBOL ORDER_ID
+                        instruments
+                        orders
+                        trades
+                        help
+                        exit
+                        """);
+                    continue;
 
-            if (line.Trim().Equals("trades", StringComparison.OrdinalIgnoreCase))
-            {
-                PrintHistory(session.History.GetTrades(), "No executions received this session.");
-                continue;
+                case "instruments":
+                    terminal.Write(string.Join(", ", instruments.Keys.Order()));
+                    continue;
+
+                case "orders":
+                    terminal.Orders(session.History.GetOrders());
+                    continue;
+
+                case "trades":
+                    terminal.Trades(session.History.GetTrades());
+                    continue;
             }
 
             var (command, error) = OrderCommandParser.Parse(line);
 
             if (error is not null)
-                Console.Error.WriteLine(error);
+                terminal.Write(error);
 
             if (command is null)
                 continue;
 
             if (!instruments.TryGetValue(command.Symbol, out var instrument))
             {
-                Console.Error.WriteLine($"Unknown instrument '{command.Symbol}'.");
+                terminal.Write($"Unknown instrument '{command.Symbol}'.");
                 continue;
             }
 
