@@ -26,6 +26,11 @@ builder.Services.AddOptions<OrderEntryOptions>()
         options => options.ConnectionTimeout >= TimeSpan.FromMilliseconds(1)
             && options.ConnectionTimeout <= TimeSpan.FromMilliseconds(uint.MaxValue - 1),
         "OrderEntry:ConnectionTimeout must be between 1 and 4294967294 milliseconds.")
+    .Validate(
+        options => options.ShutdownTimeout >= TimeSpan.FromMilliseconds(1)
+            && options.ShutdownTimeout <= TimeSpan.FromMilliseconds(uint.MaxValue - 1),
+
+        "OrderEntry:ShutdownTimeout must be between 1 and 4294967294 milliseconds.")
     .ValidateOnStart();
 
 var token = Environment.GetEnvironmentVariable("TRADING_ENGINE_TOKEN");

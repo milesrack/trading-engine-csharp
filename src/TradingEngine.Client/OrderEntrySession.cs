@@ -8,6 +8,8 @@ internal sealed class OrderEntrySession(Stream stream)
 {
     private readonly ConcurrentDictionary<long, OrderRequest> _pending = new();
     private long _lastRequestId;
+    private TaskCompletionSource? _drained;
+
     public SessionHistory History { get; } = new();
 
     public async Task SendAsync(OrderRequest request, CancellationToken cancellationToken)
@@ -46,6 +48,32 @@ internal sealed class OrderEntrySession(Stream stream)
                 default:
                     throw new InvalidDataException("Unexpected server message.");
             }
+
+            if (message is OrderResponseMessage completed)
+            {
+                _pending.TryRemove(completed.ClientRequestId, out _);
+
+                if (Volatile.Read(ref _drained) is { } drained && _pending.IsEmpty)
+                    drained.TrySetResult();
+            }
+        }
+    }
+
+    public async Task DrainAsync(TimeSpan timeout, CancellationToken token)
+    {
+        var drained = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        Interlocked.Exchange(ref _drained, drained);
+
+        if (_pending.IsEmpty)
+            return;
+
+        try
+        {
+            await drained.Task.WaitAsync(timeout, token);
+        }
+        catch (TimeoutException ex)
+        {
+            throw new TimeoutException("Missing acknowledgements. Some order outcomes are unknown.", ex);
         }
     }
 
@@ -53,7 +81,7 @@ internal sealed class OrderEntrySession(Stream stream)
     {
         var id = response.ClientRequestId;
 
-        if (!_pending.TryRemove(id, out var request))
+        if (!_pending.TryGetValue(id, out var request))
             throw new InvalidDataException($"No pending request for response #{id}.");
 
         var matches = (request, response) switch

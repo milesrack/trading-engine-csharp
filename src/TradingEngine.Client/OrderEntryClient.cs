@@ -97,7 +97,7 @@ internal sealed class OrderEntryClient(IOptions<OrderEntryOptions> options)
             Console.WriteLine(entry);
     }
 
-    private static async Task SendCommandAsync(
+    private async Task SendCommandAsync(
         OrderEntrySession session,
         IReadOnlyDictionary<string, InstrumentDefinition> instruments,
         CancellationToken cancellationToken)
@@ -110,7 +110,10 @@ internal sealed class OrderEntryClient(IOptions<OrderEntryOptions> options)
             var line = await Task.Run(Console.ReadLine, cancellationToken).WaitAsync(cancellationToken);
 
             if (line is null || line.Trim().Equals("exit", StringComparison.OrdinalIgnoreCase))
+            {
+                await session.DrainAsync(_orderEntry.ShutdownTimeout, cancellationToken);
                 return;
+            }
 
             if (line.Trim().Equals("orders", StringComparison.OrdinalIgnoreCase))
             {
